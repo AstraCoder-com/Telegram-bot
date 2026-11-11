@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Timer</title>
+  <!-- Подключение Telegram Web App SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background: radial-gradient(circle at center, #1a1a24 0%, #0a0a0f 100%);
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      perspective: 1000px;
+    }
+
+    .container {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Селектор режима */
+    .mode-switch {
+      position: absolute;
+      top: 24px;
+      display: flex;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 30px;
+      padding: 4px;
+      backdrop-filter: blur(10px);
+      z-index: 10;
+    }
+
+    .mode-btn {
+      background: transparent;
+      border: none;
+      color: #888;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 16px;
+      border-radius: 20px;
+      cursor: pointer;
+      transition: all 0.25s ease;
+    }
+
+    .mode-btn.active {
+      background: #ff2d55;
+      color: #fff;
+      box-shadow: 0 4px 15px rgba(255, 45, 85, 0.4);
+    }
+
+    /* Цифры отсчета */
+    .display {
+      font-size: 130px;
+      font-weight: 900;
+      letter-spacing: -2px;
+      text-align: center;
+      line-height: 1;
+      opacity: 0;
+      transform: scale(0.4);
+      transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+      text-shadow: 0 0 40px rgba(255, 45, 85, 0.8);
+    }
+
+    .display.animate {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .display.boom {
+      font-size: 85px;
+      letter-spacing: 4px;
+      color: #ff3b30;
+      text-shadow: 0 0 60px #ff3b30, 0 0 100px #ff9500;
+      animation: shake 0.4s ease-in-out infinite;
+    }
+
+    /* Кнопка запуска */
+    .start-btn {
+      margin-top: 50px;
+      background: linear-gradient(135deg, #ff2d55, #ff5e3a);
+      color: #fff;
+      border: none;
+      outline: none;
+      padding: 16px 42px;
+      font-size: 18px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      border-radius: 50px;
+      box-shadow: 0 10px 25px rgba(255, 45, 85, 0.45);
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .start-btn:active {
+      transform: scale(0.95);
+      box-shadow: 0 5px 15px rgba(255, 45, 85, 0.3);
+    }
+
+    .start-btn.hide {
+      display: none;
+    }
+
+    /* Вспышка взрыва */
+    .flash {
+      position: fixed;
+      inset: 0;
+      background: #ffffff;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.08s ease;
+      z-index: 99;
+    }
+
+    .flash.trigger {
+      opacity: 0.9;
+    }
+
+    @keyframes shake {
+      0% { transform: translate(0, 0) rotate(0deg); }
+      20% { transform: translate(-6px, 4px) rotate(-2deg); }
+      40% { transform: translate(6px, -4px) rotate(2deg); }
+      60% { transform: translate(-4px, -3px) rotate(-1deg); }
+      80% { transform: translate(4px, 3px) rotate(1deg); }
+      100% { transform: translate(0, 0) rotate(0deg); }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <div class="mode-switch" id="modeSwitch">
+      <button class="mode-btn active" data-mode="tg">Telegram</button>
+      <button class="mode-btn" data-mode="calc">Калькулятор</button>
+    </div>
+
+    <div class="display" id="display">3</div>
+    <button class="start-btn" id="startBtn">Запустить</button>
+  </div>
+
+  <div class="flash" id="flash"></div>
+
+  <script>
+    const tg = window.Telegram ? window.Telegram.WebApp : null;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
+
+    const display = document.getElementById('display');
+    const startBtn = document.getElementById('startBtn');
+    const flash = document.getElementById('flash');
+    const modeSwitch = document.getElementById('modeSwitch');
+    const modeButtons = document.querySelectorAll('.mode-btn');
+
+    let currentMode = 'tg';
+
+    modeButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        modeButtons.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentMode = btn.dataset.mode;
+      });
+    });
+
+    let audioCtx = null;
+    function playBeep(freq, type = 'sine', duration = 0.12) {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    }
+
+    function playBoomSound() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const dur = 0.7;
+      const buffer = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < buffer.length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-3 * (i / buffer.length));
+      }
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(300, audioCtx.currentTime);
+
+      noise.connect(filter);
+      filter.connect(audioCtx.destination);
+      noise.start();
+    }
+
+    function triggerAction() {
+      if (currentMode === 'tg') {
+        const tgLink = "https://t.me/ko4_bratan_F";
+        if (tg && typeof tg.openTelegramLink === 'function') {
+          tg.openTelegramLink(tgLink);
+        } else {
+          window.location.href = tgLink;
+        }
+      } else {
+        // Запуск системного калькулятора на Android через Intent
+        window.location.href = "intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.APP_CALCULATOR;end;";
+        setTimeout(() => {
+          window.location.href = "intent:#Intent;package=com.google.android.calculator;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;end;";
+        }, 500);
+      }
+    }
+
+    function runCountdown() {
+      let count = 3;
+      startBtn.classList.add('hide');
+      modeSwitch.style.display = 'none';
+
+      function tick() {
+        if (count > 0) {
+          display.textContent = count;
+          display.className = 'display animate';
+          playBeep(700 + (3 - count) * 150);
+
+          setTimeout(() => {
+            display.classList.remove('animate');
+          }, 700);
+
+          count--;
+          setTimeout(tick, 1000);
+        } else {
+          display.textContent = "BOOM!";
+          display.className = 'display boom animate';
+          flash.classList.add('trigger');
+          playBoomSound();
+
+          setTimeout(() => flash.classList.remove('trigger'), 120);
+
+          setTimeout(() => {
+            triggerAction();
+          }, 450);
+        }
+      }
+
+      tick();
+    }
+
+    startBtn.addEventListener('click', () => {
+      runCountdown();
+    });
+  </script>
+</body>
+</html>

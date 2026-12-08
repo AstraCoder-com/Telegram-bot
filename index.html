@@ -175,6 +175,27 @@
     const modeButtons = document.querySelectorAll('.mode-btn');
 
     let currentMode = 'tg';
+    let running = false;
+    const timers = new Set();
+
+    function schedule(callback, delay) {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        callback();
+      }, delay);
+      timers.add(timer);
+    }
+
+    function resetCountdown() {
+      timers.forEach(timer => clearTimeout(timer));
+      timers.clear();
+      display.textContent = '3';
+      display.className = 'display';
+      flash.classList.remove('trigger');
+      startBtn.classList.remove('hide');
+      modeSwitch.style.display = '';
+      running = false;
+    }
 
     modeButtons.forEach(btn => {
       btn.addEventListener('click', () => {
@@ -230,13 +251,15 @@
       } else {
         // Запуск системного калькулятора на Android через Intent
         window.location.href = "intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.APP_CALCULATOR;end;";
-        setTimeout(() => {
+        schedule(() => {
           window.location.href = "intent:#Intent;package=com.google.android.calculator;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;end;";
         }, 500);
       }
     }
 
     function runCountdown() {
+      if (running) return;
+      running = true;
       let count = 3;
       startBtn.classList.add('hide');
       modeSwitch.style.display = 'none';
@@ -247,21 +270,22 @@
           display.className = 'display animate';
           playBeep(700 + (3 - count) * 150);
 
-          setTimeout(() => {
+          schedule(() => {
             display.classList.remove('animate');
           }, 700);
 
           count--;
-          setTimeout(tick, 1000);
+          schedule(tick, 1000);
         } else {
           display.textContent = "BOOM!";
           display.className = 'display boom animate';
           flash.classList.add('trigger');
           playBoomSound();
 
-          setTimeout(() => flash.classList.remove('trigger'), 120);
+          schedule(() => flash.classList.remove('trigger'), 120);
 
-          setTimeout(() => {
+          schedule(resetCountdown, 2500);
+          schedule(() => {
             triggerAction();
           }, 450);
         }
